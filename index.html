@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heshan's AI English Tutor</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --accent:#38bdf8; --text:#f8fafc; --muted:#94a3b8; --ok:#22c55e; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:16px; }
+    .app { max-width:680px; margin:0 auto; display:flex; flex-direction:column; gap:12px; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+    .tabs { display:flex; gap:8px; }
+    button { border:0; border-radius:10px; padding:10px 14px; font-weight:600; cursor:pointer; }
+    .tab { background:var(--card); color:var(--muted); }
+    .tab.active { background:var(--accent); color:#06202a; }
+    .card { background:var(--card); border-radius:14px; padding:14px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+    input, select, textarea { width:100%; background:#0b1220; color:var(--text); border:1px solid #334155; border-radius:10px; padding:10px; }
+    .chat { display:flex; flex-direction:column; gap:10px; max-height:360px; overflow-y:auto; }
+    .msg { padding:10px 12px; border-radius:12px; line-height:1.45; white-space:pre-wrap; }
+    .user { background:#0369a1; align-self:flex-end; max-width:85%; }
+    .ai { background:#0b1220; border:1px solid #334155; align-self:flex-start; max-width:92%; }
+    .btn-primary { background:var(--accent); color:#06202a; }
+    .btn-mic { background:var(--ok); color:#052e16; }
+    .btn-ghost { background:#334155; color:var(--text); }
+    .vocab-item { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #334155; }
+    small { color:var(--muted); }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div>
+      <h2 style="margin:0;">AI English Tutor</h2>
+      <small>Sinhala + English Coach • Note 20 PWA</small>
+    </div>
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('tutor', this)">Tutor</button>
+      <button class="tab" onclick="switchTab('vocab', this)">Vocab</button>
+      <button class="tab" onclick="switchTab('settings', this)">API Key</button>
+    </div>
+  </div>
+
+  <div id="tutorTab" class="card">
+    <label><small>Scenario</small></label>
+    <select id="scenario">
+      <option value="HR & Management Assistant job interview">HR & Management Assistant Interview</option>
+      <option value="Hospital front desk & patient communication">Hospital Front Desk & Communication</option>
+      <option value="Daily office email & phone call practice">Office Email & Phone Calls</option>
+      <option value="Casual daily speaking">Casual Daily Speaking</option>
+    </select>
+
+    <div id="chat" class="chat" style="margin-top:12px;">
+      <div class="msg ai">ආයුබෝවන්! මම ඔයාගේ AI English Teacher. ඉංග්‍රීසියෙන් sentence එකක් type කරන්න නැත්නම් Mic ඔබලා කතා කරන්න. මම වැරදි සිංහලෙන් පැහැදිලි කරලා හරි English එක කියලා දෙන්නම්.</div>
+    </div>
+
+    <div class="row">
+      <input id="promptInput" placeholder="Type in English (e.g., I am handling staff attendance)..." />
+      <button class="btn-primary" onclick="sendMessage()">Send</button>
+      <button class="btn-mic" onclick="startVoice()">Mic</button>
+    </div>
+  </div>
+
+  <div id="vocabTab" class="card" style="display:none;">
+    <h3 style="margin-top:0;">My Vocabulary List</h3>
+    <div class="row">
+      <input id="wordInput" placeholder="Word or phrase (e.g., onboarding)" style="flex:1;" />
+      <input id="meaningInput" placeholder="Sinhala meaning" style="flex:1;" />
+      <button class="btn-primary" onclick="addVocab()">Save</button>
+    </div>
+    <div id="vocabList" style="margin-top:10px;"></div>
+  </div>
+
+  <div id="settingsTab" class="card" style="display:none;">
+    <h3 style="margin-top:0;">Gemini API Key</h3>
+    <input id="apiKeyInput" type="password" placeholder="Paste your Gemini API key" />
+    <div class="row">
+      <button class="btn-primary" onclick="saveKey()">Save Key</button>
+    </div>
+    <small>Key එක ඔයාගේ phone browser එකේ (localStorage) විතරයි save වෙන්නේ.</small>
+  </div>
+</div>
+
+<script>
+  const STORAGE_KEY = 'heshan_gemini_key';
+  const VOCAB_KEY = 'heshan_vocab_list';
+
+  document.getElementById('apiKeyInput').value = localStorage.getItem(STORAGE_KEY) || '';
+
+  function switchTab(name, el) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+    ['tutor', 'vocab', 'settings'].forEach(t => {
+      document.getElementById(t + 'Tab').style.display = (t === name) ? 'block' : 'none';
+    });
+    if (name === 'vocab') renderVocab();
+  }
+
+  function saveKey() {
+    localStorage.setItem(STORAGE_KEY, document.getElementById('apiKeyInput').value.trim());
+    alert('API key saved!');
+  }
+
+  function addMsg(text, who) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + who;
+    div.textContent = text;
+    const chat = document.getElementById('chat');
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    const englishOnly = text.split('Better:')[1]?.split('\n')[0] || text;
+    const u = new SpeechSynthesisUtterance(englishOnly);
+    u.lang = 'en-US';
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+
+  async function sendMessage() {
+    const input = document.getElementById('promptInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    addMsg(text, 'user');
+
+    const apiKey = localStorage.getItem(STORAGE_KEY);
+    const scenario = document.getElementById('scenario').value;
+
+    if (!apiKey) {
+      addMsg('API key එක තාම දාලා නැහැ. "API Key" tab එකට ගිහින් Gemini API key එක save කරන්න.', 'ai');
+      return;
+    }
+
+    const systemPrompt = `You are a friendly English tutor for a Sri Lankan learner. Scenario: ${scenario}.
+Reply strictly in this compact format:
+Better: <natural English version>
+Sinhala tip: <short 1-2 line explanation in Sinhala>
+Follow-up: <one short English practice question>`;
+
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nLearner said: ${text}` }] }]
+          })
+        }
+      );
+      const data = await res.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response received.';
+      addMsg(reply, 'ai');
+      speak(reply);
+    } catch (e) {
+      addMsg('Error connecting to Gemini API. Check your key or internet.', 'ai');
+    }
+  }
+
+  function startVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return alert('Use Chrome on Android for voice input.');
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+      document.getElementById('promptInput').value = e.results[0][0].transcript;
+      sendMessage();
+    };
+    rec.start();
+  }
+
+  function getVocab() {
+    return JSON.parse(localStorage.getItem(VOCAB_KEY) || '[]');
+  }
+
+  function addVocab() {
+    const word = document.getElementById('wordInput').value.trim();
+    const meaning = document.getElementById('meaningInput').value.trim();
+    if (!word) return;
+    const list = getVocab();
+    list.unshift({ word, meaning });
+    localStorage.setItem(VOCAB_KEY, JSON.stringify(list));
+    document.getElementById('wordInput').value = '';
+    document.getElementById('meaningInput').value = '';
+    renderVocab();
+  }
+
+  function renderVocab() {
+    const list = getVocab();
+    const el = document.getElementById('vocabList');
+    el.innerHTML = list.length ? '' : '<small>තාම words save කරලා නැහැ.</small>';
+    list.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'vocab-item';
+      row.innerHTML = `<div><strong>${item.word}</strong><br><small>${item.meaning || ''}</small></div>
+        <button class="btn-ghost" onclick="delVocab(${idx})">Delete</button>`;
+      el.appendChild(row);
+    });
+  }
+
+  function delVocab(idx) {
+    const list = getVocab();
+    list.splice(idx, 1);
+    localStorage.setItem(VOCAB_KEY, JSON.stringify(list));
+    renderVocab();
+  }
+</script>
+</body>
+</html>
